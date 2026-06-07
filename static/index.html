@@ -4,14 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Phone PC Controller - 手机远程命令控制台</title>
-    <!-- Google Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
-    <!-- FontAwesome for Premium Icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- xterm.js CDN -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+    <!-- Google Fonts Mirror -->
+    <link href="https://fonts.font.im/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- FontAwesome Mirror -->
+    <link rel="stylesheet" href="https://lf9-cdn-tos.bytecdntp.com/cdn/expire-1-M/font-awesome/6.4.0/css/all.min.css">
+    <!-- xterm.js Local -->
+    <link rel="stylesheet" href="/assets/xterm.css">
+    <script src="/assets/xterm.js"></script>
+    <script src="/assets/xterm-addon-fit.js"></script>
     <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body class="dark-theme">
@@ -112,7 +112,7 @@
                     <span class="loader-dots">正在执行: <code id="active-cmd-text">...</code></span>
                 </div>
                 
-                <!-- Quick Keys Row 1 -->
+                <!-- Quick Keys (Single Scrollable Row) -->
                 <div class="quick-keys-wrapper">
                     <button class="key-btn" data-key="Tab">Tab</button>
                     <button class="key-btn" data-key="Escape">Esc</button>
@@ -121,10 +121,6 @@
                     <button class="key-btn" data-key="ArrowLeft"><i class="fa-solid fa-arrow-left"></i></button>
                     <button class="key-btn" data-key="ArrowRight"><i class="fa-solid fa-arrow-right"></i></button>
                     <button class="key-btn color-danger" data-signal="ctrl_c">Ctrl+C</button>
-                </div>
-                
-                <!-- Quick Keys Row 2 (Interactive Choices) -->
-                <div class="quick-keys-wrapper second-row">
                     <button class="key-btn color-accent" data-raw-text="y">Y</button>
                     <button class="key-btn color-accent" data-raw-text="n">N</button>
                     <button class="key-btn color-accent" data-raw-text="1">1</button>

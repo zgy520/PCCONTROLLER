@@ -55,6 +55,22 @@ class TerminalSessionManager:
         user32 = ctypes.windll.user32
         results = []
         
+        # Build set of self, ancestor, and descendant PIDs to filter them out (prevents deadlocks/feedback loops)
+        ancestor_pids = {os.getpid()}
+        try:
+            curr = psutil.Process()
+            for ancestor in curr.ancestors():
+                ancestor_pids.add(ancestor.pid)
+            for descendant in curr.children(recursive=True):
+                ancestor_pids.add(descendant.pid)
+        except Exception:
+            pass
+        if hasattr(os, "getppid"):
+            try:
+                ancestor_pids.add(os.getppid())
+            except Exception:
+                pass
+        
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         
         def enum_callback(hwnd, lParam):
@@ -70,10 +86,13 @@ class TerminalSessionManager:
                 user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
                 
                 if pid.value > 0 and not any(p["pid"] == pid.value for p in results):
-                    if pid.value != os.getpid():
+                    if pid.value not in ancestor_pids:
+                        title_str = title.value or ""
+                        if "pccontroller" in title_str.lower() or "phone_cmd_control" in title_str.lower():
+                            return True
                         results.append({
                             "pid": pid.value,
-                            "title": title.value or f"Console (PID {pid.value})",
+                            "title": title_str or f"Console (PID {pid.value})",
                             "class": class_name.value
                         })
             return True
@@ -126,7 +145,7 @@ class TerminalSessionManager:
                 name = proc.info['name']
                 cmdline = proc.info['cmdline']
                 
-                if name.lower() in shell_names and pid != os.getpid():
+                if name.lower() in shell_names and pid not in ancestor_pids:
                     if not any(p["pid"] == pid for p in results):
                         proc_obj = psutil.Process(pid)
                         if _is_vscode_process(proc_obj):
@@ -137,6 +156,9 @@ class TerminalSessionManager:
                             continue
                             
                         cmd_str = " ".join(cmdline) if cmdline else name
+                        if "pccontroller" in cmd_str.lower() or "phone_cmd_control" in cmd_str.lower():
+                            continue
+                            
                         if len(cmd_str) > 60:
                             cmd_str = cmd_str[:57] + "..."
                         results.append({

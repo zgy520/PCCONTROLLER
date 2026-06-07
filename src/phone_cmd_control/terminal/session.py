@@ -227,7 +227,7 @@ class TerminalSession:
                     logger.info("PTY returned empty string. Closing read loop.")
                     break
                     
-                data = text.encode("utf-8")
+                data = text.encode("utf-8", errors="replace")
                 stripped_data, state_changed = self.command_tracker.handle_output(data)
                 
                 if stripped_data:
@@ -303,7 +303,7 @@ class TerminalSession:
                     ansi_parts = [b"\x1b[2J\x1b[H"]
                     for line in lines:
                         # Replace trailing spacing with newline
-                        ansi_parts.append(line.encode("utf-8") + b"\r\n")
+                        ansi_parts.append(line.encode("utf-8", errors="replace") + b"\r\n")
                         
                     # Place cursor (1-indexed relative to top of viewport)
                     cursor_y_relative = cursor_y - info.srWindow.Top

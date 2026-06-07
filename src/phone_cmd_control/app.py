@@ -3,6 +3,13 @@ import socket
 import time
 import sys
 import os
+
+# Bypass system proxies to prevent local traffic interception
+os.environ['NO_PROXY'] = '*'
+os.environ['no_proxy'] = '*'
+for env_var in ['http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']:
+    os.environ.pop(env_var, None)
+
 from aiohttp import web
 from phone_cmd_control.config import config, get_resolved_data_dir
 from phone_cmd_control.logging_setup import setup_logging, logger, log_audit
