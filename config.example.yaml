@@ -1,0 +1,48 @@
+app:
+  name: Phone CMD Control
+  log_level: INFO
+  data_dir: "%LOCALAPPDATA%/PhoneCmdControl"
+
+network:
+  mode: lan                # lan | tailscale
+  host: 0.0.0.0
+  port: 8765
+  allowed_origins: []
+
+terminal:
+  shell: "cmd.exe"
+  shell_args:
+    - "/D"
+    - "/Q"
+    - "/K"
+  initial_directory: "%USERPROFILE%"
+  utf8_code_page: true
+  cols: 80
+  rows: 30
+  max_sessions: 1
+  idle_retention_minutes: 30
+  output_buffer_bytes: 5242880
+  output_retention_minutes: 30
+  max_unacked_bytes_per_client: 1048576
+  ctrl_c_timeout_seconds: 5
+  command_max_bytes: 16384
+  command_history_limit: 100
+
+control:
+  single_controller: true
+  controller_release_seconds: 30
+  viewer_enabled: true
+
+auth:
+  pairing_code_ttl_seconds: 120
+  session_ttl_seconds: 7200
+  max_pair_attempts_per_minute: 5
+
+monitoring:
+  interval_seconds: 3
+
+logging:
+  retention_days: 14
+  audit_actions: true
+  store_command_text: true
+  persist_terminal_output: false

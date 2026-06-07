@@ -1,0 +1,34 @@
+Metadata-Version: 2.4
+Name: phone-cmd-control
+Version: 0.1.0
+Summary: A lightweight Windows PC Agent allowing remote control of CMD sessions from a mobile browser.
+Requires-Python: >=3.12
+Description-Content-Type: text/markdown
+Requires-Dist: aiohttp>=3.9.0
+Requires-Dist: pywinpty>=2.0.10
+Requires-Dist: psutil>=5.9.0
+Requires-Dist: pydantic>=2.0.0
+Requires-Dist: pyyaml>=6.0.0
+
+# Phone CMD Control
+
+A lightweight Windows PC Agent allowing secure remote control of CMD sessions from a mobile browser.
+
+## Features
+- Persistent `cmd.exe` sessions
+- Real-time output via xterm.js and WebSockets
+- Command history, execution states, and exit code display
+- Interruption via Ctrl+C, session restarting
+- Connection persistence and automatic recovery
+- Security via device pairing, HttpOnly cookies, and single-controller rules
+
+## Setup & Run
+1. Install dependencies:
+   ```bash
+   .env\Scripts\pip install -e .
+   ```
+2. Start the Agent:
+   ```bash
+   .env\Scripts\python -m phone_cmd_control
+   ```
+3. Open the URL displayed on the PC terminal in your mobile browser, and enter the pairing code.

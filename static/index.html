@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Phone PC Controller - 手机远程命令控制台</title>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- FontAwesome for Premium Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- xterm.js CDN -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+    <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body class="dark-theme">
+    
+    <!-- Background Glow Elements -->
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+
+    <!-- MAIN APP CONTAINER -->
+    <main id="app">
+        
+        <!-- 1. PAIRING SCREEN (Active by default if not authenticated) -->
+        <section id="pairing-screen" class="screen active">
+            <div class="glass-card pairing-card">
+                <div class="logo-area">
+                    <div class="logo-icon">
+                        <i class="fa-solid fa-terminal"></i>
+                    </div>
+                    <h1>Phone CMD</h1>
+                    <p>远程 Windows 命令控制中心</p>
+                </div>
+                
+                <div class="pairing-form">
+                    <div class="input-group">
+                        <label for="device-name-input"><i class="fa-solid fa-mobile-screen-button"></i> 设备名称</label>
+                        <input type="text" id="device-name-input" placeholder="例如：我的小米14" value="">
+                    </div>
+                    
+                    <div class="input-group">
+                        <label for="pairing-code-input"><i class="fa-solid fa-key"></i> 6位配对码</label>
+                        <input type="number" pattern="[0-9]*" id="pairing-code-input" placeholder="输入电脑端显示的6位数字" autocomplete="off">
+                    </div>
+                    
+                    <button id="pair-btn" class="btn btn-primary btn-glow">
+                        <i class="fa-solid fa-link"></i> 立即配对连接
+                    </button>
+                    
+                    <div id="pairing-error" class="error-text"></div>
+                </div>
+                
+                <div class="card-footer">
+                    <p><i class="fa-solid fa-circle-info"></i> 请确保手机与电脑在同一局域网下，或已连接 Tailscale VPN。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. CONSOLE SCREEN -->
+        <section id="console-screen" class="screen">
+            <!-- TOP STATUS HEADER -->
+            <header class="glass-header">
+                <div class="header-left">
+                    <div class="logo-area-compact">
+                        <i class="fa-solid fa-terminal"></i>
+                        <span>Phone CMD</span>
+                    </div>
+                </div>
+                
+                <div class="header-right">
+                    <div id="command-timer" class="timer-display hidden">
+                        <i class="fa-regular fa-clock"></i> <span id="timer-val">00:00</span>
+                    </div>
+                    <button id="system-dashboard-btn" class="icon-btn" title="配置与指标">
+                        <i class="fa-solid fa-sliders"></i>
+                    </button>
+                    <button id="logout-btn" class="icon-btn" title="退出登录">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- TERMINAL DISPLAY AREA -->
+            <section class="terminal-container glass-card">
+                <div class="terminal-header">
+                    <div class="attach-bar">
+                        <select id="attach-pid-select" class="form-select select-sm">
+                            <option value="">-- 选择接管窗口 --</option>
+                        </select>
+                        <button id="attach-process-btn" class="btn btn-sm btn-primary">接管</button>
+                        <button id="detach-process-btn" class="btn btn-sm btn-secondary">恢复</button>
+                        <button id="refresh-processes-btn" class="icon-btn-sm" title="刷新列表"><i class="fa-solid fa-arrows-rotate"></i></button>
+                    </div>
+                </div>
+                <div id="terminal-wrapper">
+                    <!-- xterm.js will mount here -->
+                    <div id="xterm-container"></div>
+                    <!-- Scroll to bottom float button -->
+                    <button id="scroll-bottom-btn" class="icon-btn hidden" title="滚动到底部">
+                        <i class="fa-solid fa-arrow-down"></i>
+                    </button>
+                </div>
+            </section>
+
+            <!-- COMMAND INPUT & INTERACTIVE BUTTONS -->
+            <section class="control-panel glass-card">
+                
+                <!-- Active command info / banner -->
+                <div id="active-cmd-banner" class="active-cmd-banner hidden">
+                    <span class="loader-dots">正在执行: <code id="active-cmd-text">...</code></span>
+                </div>
+                
+                <!-- Quick Keys Row 1 -->
+                <div class="quick-keys-wrapper">
+                    <button class="key-btn" data-key="Tab">Tab</button>
+                    <button class="key-btn" data-key="Escape">Esc</button>
+                    <button class="key-btn" data-key="ArrowUp"><i class="fa-solid fa-arrow-up"></i></button>
+                    <button class="key-btn" data-key="ArrowDown"><i class="fa-solid fa-arrow-down"></i></button>
+                    <button class="key-btn" data-key="ArrowLeft"><i class="fa-solid fa-arrow-left"></i></button>
+                    <button class="key-btn" data-key="ArrowRight"><i class="fa-solid fa-arrow-right"></i></button>
+                    <button class="key-btn color-danger" data-signal="ctrl_c">Ctrl+C</button>
+                </div>
+                
+                <!-- Quick Keys Row 2 (Interactive Choices) -->
+                <div class="quick-keys-wrapper second-row">
+                    <button class="key-btn color-accent" data-raw-text="y">Y</button>
+                    <button class="key-btn color-accent" data-raw-text="n">N</button>
+                    <button class="key-btn color-accent" data-raw-text="1">1</button>
+                    <button class="key-btn color-accent" data-raw-text="2">2</button>
+                    <button class="key-btn color-accent" data-raw-text="3">3</button>
+                    <button class="key-btn color-primary" data-raw-text="&#13;"><i class="fa-solid fa-left-long"></i> 回车</button>
+                </div>
+
+                <!-- Command input box -->
+                <div class="command-bar">
+                    <div class="prompt-display">
+                        <i class="fa-solid fa-folder-open"></i> <span id="pwd-val">C:\</span>
+                    </div>
+                    <div class="input-row">
+                        <textarea id="command-input" placeholder="输入待执行命令..." rows="1"></textarea>
+                        <button id="run-cmd-btn" class="btn btn-primary">
+                            <i class="fa-solid fa-paper-plane"></i>
+                        </button>
+                        <button id="interrupt-btn" class="btn btn-danger hidden" title="中断进程">
+                            <i class="fa-solid fa-circle-stop"></i>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- BOTTOM DRAWER (History List Only) -->
+            <section class="drawer-container glass-card">
+                <div class="drawer-title-bar">
+                    <span><i class="fa-solid fa-clock-rotate-left"></i> 历史命令</span>
+                    <span id="role-badge" class="role-badge">读取中...</span>
+                </div>
+                
+                <div class="drawer-content">
+                    <div id="history-list" class="history-list">
+                        <!-- Items populated dynamically -->
+                        <p class="empty-state-text">暂无执行历史</p>
+                    </div>
+                </div>
+            </section>
+        </section>
+    </main>
+
+    <!-- Overlay Alerts/Modals (Custom Dialogs) -->
+    <div id="confirm-overlay" class="modal-overlay hidden">
+        <div class="glass-card modal-card">
+            <h3 id="confirm-title">确认操作</h3>
+            <p id="confirm-msg">你确定要执行此操作吗？</p>
+            <div class="modal-buttons">
+                <button id="confirm-cancel" class="btn btn-secondary">取消</button>
+                <button id="confirm-ok" class="btn btn-primary">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dashboard Overlay (CPU Metrics, Actions, Settings) -->
+    <div id="dashboard-overlay" class="modal-overlay hidden">
+        <div class="glass-card dashboard-card">
+            <div class="dashboard-header">
+                <h3><i class="fa-solid fa-sliders"></i> 系统设置与状态</h3>
+                <button id="close-dashboard-btn" class="icon-btn" title="关闭"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            
+            <div class="dashboard-body">
+                <!-- Metrics Grid -->
+                <div class="metrics-grid">
+                    <div class="metric-item color-cpu">
+                        <span class="metric-label"><i class="fa-solid fa-microchip"></i> CPU使用率</span>
+                        <span id="cpu-val" class="metric-value">--%</span>
+                    </div>
+                    <div class="metric-item color-ram">
+                        <span class="metric-label"><i class="fa-solid fa-memory"></i> 内存使用率</span>
+                        <span id="ram-val" class="metric-value">--%</span>
+                    </div>
+                    <div class="metric-item color-time full-width">
+                        <span class="metric-label"><i class="fa-solid fa-clock"></i> 系统运行时间</span>
+                        <span id="uptime-val" class="metric-value">--</span>
+                    </div>
+                </div>
+
+                <!-- Status & Role Settings -->
+                <div class="settings-list">
+                    <div class="setting-item">
+                        <span class="setting-label"><i class="fa-solid fa-circle-nodes"></i> 连接状态</span>
+                        <span id="net-state-display" class="state-indicator">未连接</span>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label"><i class="fa-solid fa-toggle-on"></i> Shell 状态</span>
+                        <span id="shell-state-badge" class="badge badge-idle">空闲</span>
+                    </div>
+                    <div class="setting-item flex-column">
+                        <div class="setting-row-label">
+                            <span class="setting-label"><i class="fa-solid fa-user-shield"></i> 当前角色</span>
+                            <span id="role-display" class="state-indicator">读取中...</span>
+                        </div>
+                        <button id="acquire-control-btn" class="btn btn-sm btn-primary btn-glow hidden" style="margin-top: 8px; width: 100%;">接管控制权</button>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label"><i class="fa-solid fa-font"></i> 终端字号</span>
+                        <div class="font-controls">
+                            <button id="font-dec-btn" class="small-btn">-</button>
+                            <span id="font-size-val">13px</span>
+                            <button id="font-inc-btn" class="small-btn">+</button>
+                        </div>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label"><i class="fa-solid fa-trash-can"></i> 终端操作</span>
+                        <button id="clear-term-btn" class="btn btn-sm btn-secondary"><i class="fa-solid fa-trash-can"></i> 清屏</button>
+                    </div>
+                </div>
+
+                <!-- System Actions Section -->
+                <div class="actions-section">
+                    <h4>系统快捷操作</h4>
+                    <div class="system-actions-grid">
+                        <div class="action-card" data-action="lock">
+                            <div class="action-icon lock-color"><i class="fa-solid fa-lock"></i></div>
+                            <span>锁定屏幕</span>
+                        </div>
+                        <div class="action-card" data-action="taskmgr">
+                            <div class="action-icon taskmgr-color"><i class="fa-solid fa-window-restore"></i></div>
+                            <span>任务管理器</span>
+                        </div>
+                        <div class="action-card" data-action="restart_cmd">
+                            <div class="action-icon restart-cmd-color"><i class="fa-solid fa-arrows-spin"></i></div>
+                            <span>重启 CMD</span>
+                        </div>
+                        <div class="action-card" data-action="shutdown">
+                            <div class="action-icon shutdown-color"><i class="fa-solid fa-power-off"></i></div>
+                            <span>安全关机</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript Entrypoint -->
+    <script src="/assets/app.js"></script>
+</body>
+</html>

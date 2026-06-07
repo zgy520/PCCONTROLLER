@@ -1,0 +1,6 @@
+.env/
+*.md
+config.yaml
+*.toml
+__pycache__/
+*.log
