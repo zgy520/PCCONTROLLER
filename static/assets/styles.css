@@ -538,9 +538,9 @@ body {
     overflow-x: auto;
     overflow-y: visible;
     gap: 6px;
-    padding: 8px 0;
-    margin: 2px 0;
-    min-height: 44px;
+    padding: 4px 0;
+    margin: 1px 0;
+    min-height: 36px;
 }
 
 .quick-keys-wrapper::-webkit-scrollbar {
@@ -997,7 +997,7 @@ body {
 }
 
 .quick-keys-wrapper.second-row {
-    margin-top: 6px;
+    margin-top: 2px;
 }
 
 .hidden {
