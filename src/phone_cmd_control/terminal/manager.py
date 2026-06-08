@@ -54,6 +54,7 @@ class TerminalSessionManager:
         import psutil
         user32 = ctypes.windll.user32
         results = []
+        real_console_results = []
         
         # Build set of self, ancestor, and descendant PIDs to filter them out (prevents deadlocks/feedback loops)
         ancestor_pids = {os.getpid()}
@@ -72,103 +73,102 @@ class TerminalSessionManager:
                 pass
         
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-        
+        seen_keys = set()
+
         def enum_callback(hwnd, lParam):
             class_name = ctypes.create_unicode_buffer(256)
             user32.GetClassNameW(hwnd, class_name, 256)
             
-            is_console = class_name.value in ("ConsoleWindowClass",)
-            if is_console:
-                title = ctypes.create_unicode_buffer(512)
-                user32.GetWindowTextW(hwnd, title, 512)
-                
+            title = ctypes.create_unicode_buffer(512)
+            user32.GetWindowTextW(hwnd, title, 512)
+            title_str = title.value or ""
+            title_lower = title_str.lower()
+
+            is_cascadia = class_name.value == "CASCADIA_HOSTING_WINDOW_CLASS"
+            if is_cascadia:
                 pid = ctypes.c_ulong()
                 user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
                 
-                if pid.value > 0 and not any(p["pid"] == pid.value for p in results):
-                    if pid.value not in ancestor_pids:
-                        title_str = title.value or ""
-                        if "pccontroller" in title_str.lower() or "phone_cmd_control" in title_str.lower():
-                            return True
-                        results.append({
-                            "pid": pid.value,
-                            "title": title_str or f"Console (PID {pid.value})",
-                            "class": class_name.value
-                        })
+                if pid.value > 0:
+                    # Use HWND in the key to ensure we don't filter out multiple tabs/windows sharing a PID
+                    key = (hwnd, pid.value)
+                    if key in seen_keys:
+                        return True
+                    seen_keys.add(key)
+                    
+                    # Include ancestors in the list so the user can see them, 
+                    # but we might want to flag them to prevent accidental self-attachment loops in the UI.
+                    is_ancestor = pid.value in ancestor_pids
+                    
+                    display_title = title_str or f"Windows Terminal (PID {pid.value})"
+                    if is_ancestor:
+                        display_title = f"[Current] {display_title}"
+
+                    entry = {
+                        "pid": pid.value,
+                        "hwnd": hwnd,
+                        "title": display_title,
+                        "class": class_name.value,
+                        "is_ancestor": is_ancestor
+                    }
+                    real_console_results.append(entry)
+                    results.append(entry)
             return True
             
         user32.EnumWindows(WNDENUMPROC(enum_callback), 0)
+
+        if not real_console_results:
+            # Fallback scan for real shell consoles only. We intentionally exclude generic
+            # Python processes here because they are not the cmd/powershell windows the UI
+            # is meant to attach to.
+            shell_names = {"cmd.exe", "powershell.exe", "pwsh.exe"}
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+                try:
+                    pid = proc.info['pid']
+                    name = proc.info['name']
+                    cmdline = proc.info['cmdline']
+                    if not name or name.lower() not in shell_names or pid in ancestor_pids:
+                        continue
+                    if any(p['pid'] == pid for p in results):
+                        continue
+                    cmd_str = " ".join(cmdline) if cmdline else name
+                    if "pccontroller" in cmd_str.lower() or "phone_cmd_control" in cmd_str.lower():
+                        continue
+                    if "-noexit" in cmd_str.lower():
+                        continue
+                    if len(cmd_str) > 60:
+                        cmd_str = cmd_str[:57] + "..."
+                    results.append({
+                        "pid": pid,
+                        "title": f"[Shell] {cmd_str}",
+                        "class": "SubprocessConsole"
+                    })
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                    continue
         
-        def _is_vscode_process(proc) -> bool:
-            try:
-                # Check ancestor tree
-                curr = proc
-                for _ in range(8):
-                    parent = curr.parent()
-                    if not parent:
-                        break
-                    if parent.name().lower() in ("code.exe", "vscode.exe"):
-                        return True
-                    curr = parent
-            except Exception:
-                pass
-            try:
-                # Check environment variables
-                env = proc.environ()
-                if "VSCODE_GIT_IPC_HANDLE" in env or env.get("TERM_PROGRAM") == "vscode":
-                    return True
-            except Exception:
-                pass
-            return False
+        def _normalize_title(title: str) -> str:
+            title = " ".join(title.split())
+            if " - " not in title:
+                return title
+            left, right = title.split(" - ", 1)
+            left = left.strip()
+            right = right.strip()
+            if not left or not right:
+                return title
+            return f"{right} - {left}"
 
-        def _is_user_visible_process(proc) -> bool:
-            try:
-                # Climb parent tree to find explorer.exe (Desktop) or windowsterminal.exe
-                curr = proc
-                for _ in range(12):
-                    parent = curr.parent()
-                    if not parent:
-                        break
-                    p_name = parent.name().lower()
-                    if p_name in ("explorer.exe", "windowsterminal.exe"):
-                        return True
-                    curr = parent
-            except Exception:
-                pass
-            return False
+        for entry in results:
+            entry["title"] = _normalize_title(entry["title"])
 
-        # Scan system for running terminal shells to support Windows Terminal tab takeover
-        shell_names = {"cmd.exe", "powershell.exe", "pwsh.exe", "python.exe"}
-        for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
-            try:
-                pid = proc.info['pid']
-                name = proc.info['name']
-                cmdline = proc.info['cmdline']
-                
-                if name.lower() in shell_names and pid not in ancestor_pids:
-                    if not any(p["pid"] == pid for p in results):
-                        proc_obj = psutil.Process(pid)
-                        if _is_vscode_process(proc_obj):
-                            continue
-                            
-                        # If a process is not spawned from explorer.exe or Windows Terminal, skip it
-                        if not _is_user_visible_process(proc_obj):
-                            continue
-                            
-                        cmd_str = " ".join(cmdline) if cmdline else name
-                        if "pccontroller" in cmd_str.lower() or "phone_cmd_control" in cmd_str.lower():
-                            continue
-                            
-                        if len(cmd_str) > 60:
-                            cmd_str = cmd_str[:57] + "..."
-                        results.append({
-                            "pid": pid,
-                            "title": f"[Shell] {cmd_str}",
-                            "class": "SubprocessConsole"
-                        })
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                continue
-                
+        results = [item for item in results if item.get("class") not in ("SubprocessConsole",)]
+
+        results.sort(key=lambda item: (
+            0 if item.get("class") == "CASCADIA_HOSTING_WINDOW_CLASS" else 1,
+            0 if " - " in item.get("title", "") else 1,
+            str(item.get("title", "")).lower(),
+            item.get("pid", 0),
+        ))
+
         return results
 
     def attach_to_process(self, pid: int) -> TerminalSession:

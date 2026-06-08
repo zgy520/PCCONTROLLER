@@ -7,7 +7,9 @@ from datetime import datetime
 logger = logging.getLogger("phone_cmd_control")
 audit_logger = logging.getLogger("phone_cmd_control_audit")
 
-def setup_logging(data_dir: str, log_level: str = "INFO"):
+console_handler = None
+
+def setup_logging(data_dir: str, log_level: str = "INFO", console_enabled: bool = True):
     # Resolve env variables in data_dir
     data_dir = os.path.expandvars(data_dir)
     log_dir = os.path.join(data_dir, "logs")
@@ -24,10 +26,12 @@ def setup_logging(data_dir: str, log_level: str = "INFO"):
             datefmt='%Y-%m-%d %H:%M:%S'
         )
 
-        # Console handler
-        console_handler = logging.StreamHandler(sys.stdout)
-        console_handler.setFormatter(formatter)
-        logger.addHandler(console_handler)
+        # Console handler is optional to avoid printing into attached/foreign consoles.
+        global console_handler
+        if console_enabled:
+            console_handler = logging.StreamHandler(sys.stdout)
+            console_handler.setFormatter(formatter)
+            logger.addHandler(console_handler)
 
         # File handler
         log_file = os.path.join(log_dir, "agent.log")
@@ -54,6 +58,18 @@ def setup_logging(data_dir: str, log_level: str = "INFO"):
 
         audit_handler.setFormatter(JsonLinesFormatter())
         audit_logger.addHandler(audit_handler)
+
+def disable_console_logging():
+    global console_handler
+    if console_handler is not None:
+        try:
+            if console_handler in logger.handlers:
+                logger.removeHandler(console_handler)
+            console_handler.close()
+        except Exception:
+            pass
+        finally:
+            console_handler = None
 
 def log_audit(action: str, device_id: str = None, success: bool = True, details: dict = None):
     audit_data = {

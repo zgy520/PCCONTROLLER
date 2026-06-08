@@ -48,6 +48,7 @@ class LoggingSettings(BaseModel):
     audit_actions: bool = True
     store_command_text: bool = True
     persist_terminal_output: bool = False
+    console: bool = False
 
 class Config(BaseModel):
     app: AppSettings = Field(default_factory=AppSettings)

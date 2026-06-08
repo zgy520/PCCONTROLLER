@@ -150,11 +150,17 @@ async def ws_control_handler(request: web.Request) -> web.WebSocketResponse:
                     await ws.send_json({"type": "pong", "requestId": req_id})
             elif msg.type == web.WSMsgType.ERROR:
                 logger.error(f"WebSocket connection closed with error: {ws.exception()}")
+    except asyncio.CancelledError:
+        logger.info(f"Control WebSocket handler canceled for device {device_id}")
+    except Exception as e:
+        logger.exception(f"Unexpected control websocket exception for {device_id}: {e}")
     finally:
         pusher_task.cancel()
-        active_control_websockets.remove(ws)
+        active_control_websockets.discard(ws)
         # Release control if the controller disconnects (this is also timed out automatically in the manager)
         session_manager_instance.check_controller_timeout()
+        if not ws.closed:
+            await ws.close(code=1001, message=b"Server shutdown")
         logger.info(f"Control WebSocket connection closed for device {device_id}")
     return ws
 

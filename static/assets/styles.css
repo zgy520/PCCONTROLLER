@@ -436,16 +436,17 @@ body {
     flex-direction: column;
     overflow: hidden;
     flex: 1;
-    min-height: 180px;
+    min-height: 280px;
+    max-height: 100%;
 }
 
 .terminal-header {
-    padding: 5px 10px;
+    padding: 6px 12px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     border-bottom: 1px solid var(--card-border);
-    background: rgba(0, 0, 0, 0.2);
+    background: rgba(0, 0, 0, 0.22);
 }
 
 .terminal-title {
@@ -484,16 +485,22 @@ body {
     background-color: #000;
     padding: 8px;
     position: relative;
+    min-height: 260px;
+    display: flex;
+    flex-direction: column;
 }
 
 #xterm-container {
     width: 100%;
     height: 100%;
+    min-height: 260px;
 }
 
 .xterm-viewport {
     /* Custom scrollbar style */
     overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
 }
 
 .xterm-viewport::-webkit-scrollbar {
@@ -506,10 +513,11 @@ body {
 
 /* Control Panel */
 .control-panel {
-    padding: 6px 10px;
+    padding: 8px 12px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
+    flex-shrink: 0;
 }
 
 .active-cmd-banner {
@@ -528,8 +536,11 @@ body {
 .quick-keys-wrapper {
     display: flex;
     overflow-x: auto;
+    overflow-y: visible;
     gap: 6px;
-    padding-bottom: 2px;
+    padding: 8px 0;
+    margin: 2px 0;
+    min-height: 44px;
 }
 
 .quick-keys-wrapper::-webkit-scrollbar {
@@ -615,7 +626,8 @@ body {
 
 /* Bottom Drawer */
 .drawer-container {
-    height: 110px;
+    height: auto;
+    max-height: 160px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -814,6 +826,46 @@ body {
     font-size: 12px;
     font-family: var(--font-mono);
     color: var(--success);
+}
+
+@media screen and (max-width: 720px) {
+    body {
+        max-height: none;
+        height: auto;
+        overflow: auto;
+    }
+
+    .screen {
+        padding: 10px;
+        max-width: 100%;
+    }
+
+    .glass-header {
+        padding: 8px 10px;
+    }
+
+    .terminal-container {
+        min-height: 300px;
+    }
+
+    #terminal-wrapper {
+        min-height: 280px;
+        padding: 6px;
+    }
+
+    .control-panel {
+        gap: 8px;
+        padding: 8px 10px;
+    }
+
+    .command-bar .btn {
+        width: 36px;
+        height: 36px;
+    }
+
+    .drawer-container {
+        max-height: 140px;
+    }
 }
 
 /* Modals */
@@ -1105,6 +1157,43 @@ body {
     background: rgba(0, 0, 0, 0.15);
     font-size: 12px;
     font-weight: 600;
+}
+
+.drawer-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.drawer-container {
+    transition: max-height 0.25s ease, transform 0.25s ease;
+}
+
+.drawer-container.collapsed {
+    max-height: 52px;
+    overflow: hidden;
+}
+
+.drawer-container.collapsed .drawer-content {
+    display: none;
+}
+
+#drawer-toggle-btn {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+#drawer-toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.drawer-container.collapsed #drawer-toggle-btn i {
+    transform: rotate(-180deg);
 }
 
 /* Scroll Bottom Floating Button */

@@ -58,6 +58,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const scrollBottomBtn = document.getElementById("scroll-bottom-btn");
     
     const historyList = document.getElementById("history-list");
+    const historyDrawer = document.getElementById("history-drawer");
+    const drawerToggleBtn = document.getElementById("drawer-toggle-btn");
     const netStateDisplay = document.getElementById("net-state-display");
     const roleDisplay = document.getElementById("role-display");
     const acquireControlBtn = document.getElementById("acquire-control-btn");
@@ -94,6 +96,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const term = new Terminal({
         cursorBlink: true,
         fontSize: termFontSize,
+        scrollback: 3000,
         fontFamily: "Space Grotesk, monospace",
         theme: {
             background: "#000000",
@@ -180,15 +183,21 @@ document.addEventListener("DOMContentLoaded", () => {
     // ----------------------------------------------------
     async function checkSession() {
         try {
+            console.log("Checking session...");
             const res = await fetch("/api/status");
+            console.log("Status check response:", res.status, res.statusText);
             if (res.ok) {
+                const data = await res.json();
+                console.log("Session data:", data);
                 // Already authenticated, show console directly
                 showScreen("console-screen");
                 initWebSockets();
             } else {
+                console.log("Not authenticated, showing pairing screen");
                 showScreen("pairing-screen");
             }
         } catch (e) {
+            console.error("Session check error:", e);
             showScreen("pairing-screen");
         }
     }
@@ -269,12 +278,14 @@ document.addEventListener("DOMContentLoaded", () => {
         const controlUrl = `${wsProtocol}//${loc.host}/ws/control`;
         const terminalUrl = `${wsProtocol}//${loc.host}/ws/terminal`;
         
+        console.log("Initializing WebSockets:", { controlUrl, terminalUrl });
         netStateDisplay.textContent = "正在连接...";
         netStateDisplay.className = "state-indicator color-ram";
         
         // 1. Control WebSocket
         controlSocket = new WebSocket(controlUrl);
         controlSocket.onopen = () => {
+            console.log("Control WebSocket connected");
             isConnected = true;
             netStateDisplay.textContent = "已连接";
             netStateDisplay.className = "state-indicator";
@@ -284,6 +295,10 @@ document.addEventListener("DOMContentLoaded", () => {
                     controlSocket.send(JSON.stringify({ type: "ping" }));
                 }
             }, 15000);
+        };
+        
+        controlSocket.onerror = (event) => {
+            console.error("Control WebSocket error:", event);
         };
         
         controlSocket.onmessage = (event) => {
@@ -296,6 +311,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         
         controlSocket.onclose = () => {
+            console.log("Control WebSocket closed");
             clearInterval(controlSocket.pingInterval);
             handleClose();
         };
@@ -306,10 +322,12 @@ document.addEventListener("DOMContentLoaded", () => {
         terminalSocket.binaryType = "arraybuffer";
         
         terminalSocket.onopen = () => {
+            console.log("Terminal WebSocket connected");
             // Send terminal attach parameters once PTY dimensions are calculated
             fitAddon.fit();
             const cols = term.cols;
             const rows = term.rows;
+            console.log("Terminal attach:", { cols, rows, lastOutputSequence: Number(lastOutputSequence) });
             terminalSocket.send(JSON.stringify({
                 type: "terminal_attach",
                 data: {
@@ -320,6 +338,14 @@ document.addEventListener("DOMContentLoaded", () => {
                     requestControl: true
                 }
             }));
+        };
+        
+        terminalSocket.onerror = (event) => {
+            console.error("Terminal WebSocket error:", event);
+        };
+        
+        terminalSocket.onclose = () => {
+            console.log("Terminal WebSocket closed");
         };
         
         terminalSocket.onmessage = (event) => {
@@ -647,6 +673,31 @@ document.addEventListener("DOMContentLoaded", () => {
         xtermContainer.addEventListener("click", () => {
             term.focus();
         });
+    }
+
+    // Drawer toggle
+    if (drawerToggleBtn && historyDrawer) {
+        const drawerStateKey = "phone_cmd_history_drawer_collapsed";
+
+        function setDrawerCollapsed(collapsed) {
+            if (collapsed) {
+                historyDrawer.classList.add("collapsed");
+                drawerToggleBtn.querySelector("i").classList.add("fa-chevron-up");
+                drawerToggleBtn.querySelector("i").classList.remove("fa-chevron-down");
+            } else {
+                historyDrawer.classList.remove("collapsed");
+                drawerToggleBtn.querySelector("i").classList.add("fa-chevron-down");
+                drawerToggleBtn.querySelector("i").classList.remove("fa-chevron-up");
+            }
+            localStorage.setItem(drawerStateKey, collapsed ? "1" : "0");
+        }
+
+        drawerToggleBtn.addEventListener("click", () => {
+            setDrawerCollapsed(!historyDrawer.classList.contains("collapsed"));
+        });
+
+        const saved = localStorage.getItem(drawerStateKey);
+        setDrawerCollapsed(saved === "1");
     }
 
     // Drawer System Action Cards

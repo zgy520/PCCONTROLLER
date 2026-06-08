@@ -7,7 +7,7 @@ from typing import Optional, Dict, List, Callable
 import psutil
 from winpty import PtyProcess
 from phone_cmd_control.config import config, get_resolved_data_dir
-from phone_cmd_control.logging_setup import logger, log_audit
+from phone_cmd_control.logging_setup import logger, log_audit, disable_console_logging
 from phone_cmd_control.terminal.job_object import WindowsJobObject
 from phone_cmd_control.terminal.output_buffer import OutputBuffer
 from phone_cmd_control.terminal.command_tracker import CommandTracker
@@ -165,16 +165,14 @@ class TerminalSession:
             
         kernel32 = ctypes.windll.kernel32
         
-        # 1. Free current console if any
-        kernel32.FreeConsole()
+        # Disable console logging before attaching to the target console.
+        disable_console_logging()
+
+        # NOTE: Removed FreeConsole() to preserve current process's console context.
+        # This prevents Ctrl+C from becoming unresponsive in the launching terminal.
+        # The attach handles below will still work even without AttachConsole.
         
-        # 2. Attach to target console
-        res = kernel32.AttachConsole(self.target_pid)
-        if not res:
-            err = kernel32.GetLastError()
-            raise PermissionError(f"Failed to AttachConsole to PID {self.target_pid}. Error: {err}")
-            
-        logger.info(f"Attached to console of PID {self.target_pid}")
+        logger.info(f"Opening console handles for PID {self.target_pid}")
         
         # 3. Open CONIN$ & CONOUT$ handles
         self.h_in = kernel32.CreateFileW(
@@ -535,18 +533,8 @@ class TerminalSession:
             self.h_out = None
             
         if self.mode == "attach":
-            try:
-                kernel32.FreeConsole()
-            except Exception:
-                pass
-            try:
-                # Re-allocate console to prevent winpty spawn failures after freeing console
-                kernel32.AllocConsole()
-                hwnd = kernel32.GetConsoleWindow()
-                if hwnd:
-                    ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE (0)
-            except Exception as e:
-                logger.error(f"Failed to AllocConsole during cleanup: {e}")
+            # NOTE: Removed FreeConsole/AllocConsole to preserve console context.
+            pass
                 
         if self.job_object:
             try:

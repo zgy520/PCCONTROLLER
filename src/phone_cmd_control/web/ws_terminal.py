@@ -170,8 +170,14 @@ async def ws_terminal_handler(request: web.Request) -> web.WebSocketResponse:
                     
             elif msg.type == web.WSMsgType.ERROR:
                 logger.error(f"Terminal WebSocket connection error: {ws.exception()}")
+    except asyncio.CancelledError:
+        logger.info(f"Terminal WebSocket handler canceled for device {device_id}")
+    except Exception as e:
+        logger.exception(f"Unexpected terminal websocket exception for {device_id}: {e}")
     finally:
-        del active_terminal_websockets[ws]
+        active_terminal_websockets.pop(ws, None)
+        if not ws.closed:
+            await ws.close(code=1001, message=b"Server shutdown")
         logger.info(f"Terminal WebSocket connection closed for device {device_id}")
     return ws
 

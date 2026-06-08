@@ -116,10 +116,10 @@
                 <div class="quick-keys-wrapper">
                     <button class="key-btn" data-key="Tab">Tab</button>
                     <button class="key-btn" data-key="Escape">Esc</button>
-                    <button class="key-btn" data-key="ArrowUp"><i class="fa-solid fa-arrow-up"></i></button>
-                    <button class="key-btn" data-key="ArrowDown"><i class="fa-solid fa-arrow-down"></i></button>
-                    <button class="key-btn" data-key="ArrowLeft"><i class="fa-solid fa-arrow-left"></i></button>
-                    <button class="key-btn" data-key="ArrowRight"><i class="fa-solid fa-arrow-right"></i></button>
+                    <button class="key-btn" data-key="ArrowUp" title="Arrow Up">↑</button>
+                    <button class="key-btn" data-key="ArrowDown" title="Arrow Down">↓</button>
+                    <button class="key-btn" data-key="ArrowLeft" title="Arrow Left">←</button>
+                    <button class="key-btn" data-key="ArrowRight" title="Arrow Right">→</button>
                     <button class="key-btn color-danger" data-signal="ctrl_c">Ctrl+C</button>
                     <button class="key-btn color-accent" data-raw-text="y">Y</button>
                     <button class="key-btn color-accent" data-raw-text="n">N</button>
@@ -147,9 +147,14 @@
             </section>
 
             <!-- BOTTOM DRAWER (History List Only) -->
-            <section class="drawer-container glass-card">
+            <section class="drawer-container glass-card" id="history-drawer">
                 <div class="drawer-title-bar">
-                    <span><i class="fa-solid fa-clock-rotate-left"></i> 历史命令</span>
+                    <div class="drawer-title-group">
+                        <span><i class="fa-solid fa-clock-rotate-left"></i> 历史命令</span>
+                        <button id="drawer-toggle-btn" class="icon-btn" title="收起/展开历史命令">
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </button>
+                    </div>
                     <span id="role-badge" class="role-badge">读取中...</span>
                 </div>
                 

@@ -81,7 +81,7 @@ async def on_startup(app: web.Application):
     # Setup logger directory
     data_dir = get_resolved_data_dir()
     os.makedirs(data_dir, exist_ok=True)
-    setup_logging(data_dir, config.app.log_level)
+    setup_logging(data_dir, config.app.log_level, config.logging.console)
     
     logger.info("Initializing Phone PC Control Agent...")
     
@@ -131,7 +131,7 @@ def main():
     # In Tailscale mode, if specified to only listen on localhost, bind to 127.0.0.1
     if config.network.mode == "tailscale":
         host = "127.0.0.1"
-        
+    
     web.run_app(app, host=host, port=port)
 
 if __name__ == "__main__":
