@@ -64,10 +64,11 @@ class INPUT_RECORD(ctypes.Structure):
 
 
 class TerminalSession:
-    def __init__(self, session_id: str = "term-1", mode: str = "pty", target_pid: Optional[int] = None):
+    def __init__(self, session_id: str = "term-1", mode: str = "pty", target_pid: Optional[int] = None, target_hwnd: Optional[int] = None):
         self.session_id = session_id
         self.mode = mode  # pty | attach
         self.target_pid = target_pid
+        self.target_hwnd = target_hwnd
         
         self.status = "starting"  # starting, idle, running, interactive, exited, error, restarting
         
@@ -168,9 +169,16 @@ class TerminalSession:
         # Disable console logging before attaching to the target console.
         disable_console_logging()
 
-        # NOTE: Removed FreeConsole() to preserve current process's console context.
-        # This prevents Ctrl+C from becoming unresponsive in the launching terminal.
-        # The attach handles below will still work even without AttachConsole.
+        # 1. Detach from any current console
+        kernel32.FreeConsole()
+        
+        # 2. Attach to the target process's console
+        logger.info(f"Attaching to console of PID {self.target_pid}...")
+        if not kernel32.AttachConsole(self.target_pid):
+            err = kernel32.GetLastError()
+            # If we are already attached or error 5 (Access Denied)
+            if err != 5: 
+                raise PermissionError(f"Failed to attach to console of PID {self.target_pid}. Error: {err}")
         
         logger.info(f"Opening console handles for PID {self.target_pid}")
         
