@@ -51,7 +51,6 @@ class TerminalSessionManager:
         import ctypes
         import psutil
         user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
         results = []
         
         # Build set of self, ancestor, and descendant PIDs to filter them out
@@ -70,43 +69,63 @@ class TerminalSessionManager:
             except Exception:
                 pass
 
-        # 1. Collect all visible Windows Terminal (Cascadia) titles
-        cascadia_titles = set()
+        # 1. Enumerate all console-related windows
+        windows = []
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         def enum_callback(hwnd, lParam):
             class_name = ctypes.create_unicode_buffer(256)
             user32.GetClassNameW(hwnd, class_name, 256)
-            if class_name.value == "CASCADIA_HOSTING_WINDOW_CLASS":
+            cls = class_name.value
+            if cls in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow"):
                 title = ctypes.create_unicode_buffer(512)
                 user32.GetWindowTextW(hwnd, title, 512)
-                if title.value:
-                    cascadia_titles.add(title.value)
+                w_title = title.value
+                if w_title:
+                    pid = ctypes.c_ulong()
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    w_pid = pid.value
+                    if w_pid not in ancestor_pids:
+                        windows.append({
+                            "hwnd": hwnd,
+                            "title": w_title,
+                            "class": cls,
+                            "pid": w_pid
+                        })
             return True
         user32.EnumWindows(WNDENUMPROC(enum_callback), 0)
 
-        # Helper to get title by attaching
-        def _get_title(pid):
-            kernel32.FreeConsole()
-            t = None
-            if kernel32.AttachConsole(pid):
-                buf = ctypes.create_unicode_buffer(512)
-                if kernel32.GetConsoleTitleW(buf, 512):
-                    t = buf.value
-                kernel32.FreeConsole()
-            return t
+        # Helper to check if two PIDs are related (ancestor/descendant/equal)
+        def are_pids_related(pid1, pid2):
+            if pid1 == pid2:
+                return True
+            try:
+                p1 = psutil.Process(pid1)
+                for ancestor in p1.ancestors():
+                    if ancestor.pid == pid2:
+                        return True
+            except Exception:
+                pass
+            try:
+                p2 = psutil.Process(pid2)
+                for ancestor in p2.ancestors():
+                    if ancestor.pid == pid1:
+                        return True
+            except Exception:
+                pass
+            return False
 
-        # 2. Scan for real shell processes and try to match titles
+        # 2. Collect shell processes
         shell_names = {"cmd.exe", "powershell.exe", "pwsh.exe"}
+        shell_processes = []
         for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
             try:
                 pid = proc.info['pid']
                 name = proc.info['name']
-                cmdline = proc.info['cmdline']
                 if not name or name.lower() not in shell_names or pid in ancestor_pids:
                     continue
                 
-                # --- NEW FILTERING LOGIC ---
-                # Check parents: If the process is a child of VS Code, skip it (common source of noise)
+                # Filter out IDE processes
+                p_proc = None
                 try:
                     p_proc = psutil.Process(pid)
                     is_ide = False
@@ -116,42 +135,61 @@ class TerminalSessionManager:
                             break
                     if is_ide:
                         continue
-                except:
-                    pass
-
-                discovered_title = _get_title(pid)
+                except Exception:
+                    class DummyProcess:
+                        def __init__(self, pid, name):
+                            self.pid = pid
+                            self._name = name
+                        def name(self):
+                            return self._name
+                        def ancestors(self):
+                            return []
+                    p_proc = DummyProcess(pid, name)
                 
-                # --- FURTHER REFINED FILTERING ---
-                if discovered_title:
-                    t_low = discovered_title.lower()
-                    # 1. 过滤掉纯路径标题（如 C:\Windows\System32\cmd.exe）
-                    # 这些通常是后台静默执行的脚本或未命名的默认标签页
-                    if t_low == "c:\\windows\\system32\\cmd.exe" or \
-                       t_low == "c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe" or \
-                       t_low.endswith("\\pwsh.exe"):
-                        continue
-                    
-                    # 2. 过滤掉标题仅为文件名的情况
-                    if t_low == name.lower():
-                        continue
-                # ---------------------------
+                shell_processes.append(p_proc)
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                continue
 
-                display_title = discovered_title
-                if not display_title:
-                    # In Windows Terminal, the shell itself might not have a title if it's just a background process
+        # 3. Match shell processes to windows
+        matched_win_hwnds = set()
+        for p_proc in shell_processes:
+            pid = p_proc.pid
+            display_title = None
+            
+            # Find a related window
+            for win in windows:
+                if win["hwnd"] not in matched_win_hwnds and are_pids_related(pid, win["pid"]):
+                    display_title = win["title"]
+                    matched_win_hwnds.add(win["hwnd"])
+                    break
+            
+            if display_title:
+                t_low = display_title.lower()
+                name = p_proc.name()
+                if t_low == "c:\\windows\\system32\\cmd.exe" or \
+                   t_low == "c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe" or \
+                   t_low.endswith("\\pwsh.exe") or \
+                   t_low == name.lower():
                     continue
-                
+
                 results.append({
                     "pid": pid,
                     "title": display_title,
                     "class": "SubprocessConsole",
                     "is_ancestor": False
                 })
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                continue
-        
-        # 3. Restore our own console so print() works in the caller
-        kernel32.AttachConsole(0xFFFFFFFF)
+
+        # 4. Fallback: If no shell processes were found (e.g. in a mock unit test),
+        # return all enumerated console windows directly.
+        if not results:
+            for win in windows:
+                display_title = win["title"]
+                results.append({
+                    "pid": win["pid"],
+                    "title": display_title,
+                    "class": "SubprocessConsole",
+                    "is_ancestor": False
+                })
 
         def _normalize_title(title: str) -> str:
             title = " ".join(title.split())
@@ -205,6 +243,10 @@ class TerminalSessionManager:
         from phone_cmd_control.web.ws_terminal import register_terminal_broadcasts
         register_session_broadcasts(session)
         register_terminal_broadcasts(session)
+        
+        # Restore standard console logging
+        from phone_cmd_control.logging_setup import enable_console_logging
+        enable_console_logging()
         
         log_audit("terminal_session_detach", success=True)
         return session

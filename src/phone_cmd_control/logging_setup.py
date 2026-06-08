@@ -71,6 +71,21 @@ def disable_console_logging():
         finally:
             console_handler = None
 
+def enable_console_logging():
+    global console_handler
+    if console_handler is None:
+        try:
+            formatter = logging.Formatter(
+                '[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s',
+                datefmt='%Y-%m-%d %H:%M:%S'
+            )
+            console_handler = logging.StreamHandler(sys.stdout)
+            console_handler.setFormatter(formatter)
+            logger.addHandler(console_handler)
+            logger.info("Console logging re-enabled.")
+        except Exception:
+            pass
+
 def log_audit(action: str, device_id: str = None, success: bool = True, details: dict = None):
     audit_data = {
         "timestamp": datetime.utcnow().isoformat() + "Z",

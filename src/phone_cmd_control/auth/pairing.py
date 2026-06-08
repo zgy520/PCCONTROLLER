@@ -25,6 +25,9 @@ class PairingManager:
         # Clean up attempts older than 60s
         if ip in self.attempts:
             self.attempts[ip] = [t for t in self.attempts[ip] if now - t < 60]
+            if not self.attempts[ip]:
+                del self.attempts[ip]
+                return False
             if len(self.attempts[ip]) >= config.auth.max_pair_attempts_per_minute:
                 return True
         return False

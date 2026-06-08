@@ -260,6 +260,8 @@ class TerminalSession:
     async def _read_loop_attach(self):
         kernel32 = ctypes.windll.kernel32
         last_screen_text = ""
+        poll_interval = 0.05
+        consecutive_no_change = 0
         
         try:
             while self.status not in ("exited", "error"):
@@ -281,20 +283,26 @@ class TerminalSession:
                     self.rows = height
                     self._notify_status()
                     
+                # Single big block read instead of loop-reading line-by-line
+                total_chars = width * height
+                line_buf = ctypes.create_unicode_buffer(total_chars)
+                read_len = wintypes.DWORD(0)
+                coord = COORD(0, info.srWindow.Top)
+                
+                res = kernel32.ReadConsoleOutputCharacterW(
+                    self.h_out,
+                    line_buf,
+                    total_chars,
+                    coord,
+                    ctypes.byref(read_len)
+                )
+                
                 lines = []
-                for r in range(info.srWindow.Top, info.srWindow.Bottom + 1):
-                    coord = COORD(0, r)
-                    line_buf = ctypes.create_unicode_buffer(width)
-                    read_len = wintypes.DWORD(0)
-                    res = kernel32.ReadConsoleOutputCharacterW(
-                        self.h_out,
-                        line_buf,
-                        width,
-                        coord,
-                        ctypes.byref(read_len)
-                    )
-                    if res:
-                        lines.append(line_buf.value)
+                if res:
+                    # slice to actual read length, replace null bytes with spaces, and partition by width
+                    val = line_buf[:read_len.value].replace('\x00', ' ')
+                    for i in range(0, len(val), width):
+                        lines.append(val[i:i+width])
                         
                 screen_text = "\n".join(lines)
                 cursor_x = info.dwCursorPosition.X
@@ -304,6 +312,8 @@ class TerminalSession:
                 state_key = f"{screen_text}|{cursor_x}|{cursor_y}"
                 if state_key != last_screen_text:
                     last_screen_text = state_key
+                    consecutive_no_change = 0
+                    poll_interval = 0.05
                     
                     # ANSI Repaint sequence
                     ansi_parts = [b"\x1b[2J\x1b[H"]
@@ -323,8 +333,16 @@ class TerminalSession:
                             callback(data)
                         except Exception as e:
                             logger.error(f"Error in on_output_callback: {e}")
+                else:
+                    consecutive_no_change += 1
+                    # If there was recent keyboard input, keep polling fast (e.g. within 1 second)
+                    if time.time() - getattr(self, "_last_input_time", 0.0) < 1.0:
+                        poll_interval = 0.05
+                        consecutive_no_change = 0
+                    elif consecutive_no_change > 10:
+                        poll_interval = min(0.5, poll_interval + 0.05)
                             
-                await asyncio.sleep(0.1)  # Poll every 100ms
+                await asyncio.sleep(poll_interval)
                 
         except Exception as e:
             logger.error(f"Exception in attached read loop: {e}", exc_info=True)
@@ -338,6 +356,7 @@ class TerminalSession:
             raise RuntimeError("Terminal session is not running.")
             
         if self.mode == "attach":
+            self._last_input_time = time.time()
             if not self.h_in:
                 raise RuntimeError("Attached input handle CONIN$ is invalid.")
                 

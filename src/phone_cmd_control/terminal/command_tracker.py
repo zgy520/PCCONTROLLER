@@ -16,6 +16,9 @@ class CommandTracker:
         # Track which tags we have already processed to avoid double triggers from echoed inputs
         self.processed_starts = set()
         self.processed_ends = set()
+        
+        # Byte buffer for stream slicing and tag stripping
+        self.byte_buffer = b""
 
     def set_callbacks(self, on_started: Callable[[str], None], on_finished: Callable[[str, int, str], None]):
         self.started_callback = on_started
@@ -32,7 +35,9 @@ class CommandTracker:
         if not data:
             return data, False
 
-        # Decode chunk to search for tags
+        self.byte_buffer += data
+
+        # Decode chunk to search for tags in text_buffer
         try:
             chunk_text = data.decode("utf-8", errors="ignore")
         except Exception:
@@ -43,14 +48,13 @@ class CommandTracker:
             self.text_buffer = self.text_buffer[-self.max_buffer_len:]
 
         state_changed = False
-        stripped_data = data
-
+        
+        # 1. Search for start and end tags in string buffer for state logic
         if self.active_command_id:
             command_id = self.active_command_id
             start_tag = f"__RPC_START_{self.session_marker}__:{command_id}"
-            end_prefix = f"__RPC_END_{self.session_marker}__:{command_id}:"
-
-            # 1. Search for start tag
+            
+            # Search for start tag
             if start_tag in self.text_buffer and command_id not in self.processed_starts:
                 self.processed_starts.add(command_id)
                 logger.info(f"Command tracker: detected start of command {command_id}")
@@ -61,7 +65,7 @@ class CommandTracker:
                         logger.error(f"Error in started_callback: {e}")
                 state_changed = True
 
-            # 2. Search for end tag: rf"__RPC_END_{marker}__:{command_id}:(\-?\d+):([^\r\n]*)"
+            # Search for end tag
             end_pattern = rf"__RPC_END_{self.session_marker}__:{command_id}:(\-?\d+):([^\r\n]*)"
             match = re.search(end_pattern, self.text_buffer)
             if match and command_id not in self.processed_ends:
@@ -80,29 +84,60 @@ class CommandTracker:
                         logger.error(f"Error in finished_callback: {e}")
                 state_changed = True
 
-            # 3. Strip tags from output byte stream for premium visual quality in xterm.js
-            # Convert tags to bytes for matching
-            start_tag_bytes = start_tag.encode("utf-8")
-            if start_tag_bytes in stripped_data:
-                # Remove the tag and any surrounding newlines/returns if possible
-                stripped_data = stripped_data.replace(start_tag_bytes, b"")
-                # Also clean up trailing/leading control chars if they exist next to it
-                # (Simple replacement is safest to not mess up escape sequences)
+        # 2. Process and strip tags in the byte stream
+        emit_len = len(self.byte_buffer)
+        
+        # We check active command or even recently finished commands if we need to clean them.
+        # To be safe, we dynamically check the tag patterns matching the current session marker.
+        if self.active_command_id or any(self.processed_starts):
+            # We resolve active command_id or use the last processed starts to determine tag values
+            cmd_ids = []
+            if self.active_command_id:
+                cmd_ids.append(self.active_command_id)
+            cmd_ids.extend(list(self.processed_starts))
+            
+            # Deduplicate
+            cmd_ids = list(set(cmd_ids))
+            
+            for cid in cmd_ids:
+                start_tag = f"__RPC_START_{self.session_marker}__:{cid}"
+                end_prefix = f"__RPC_END_{self.session_marker}__:{cid}:"
+                
+                start_tag_bytes = start_tag.encode("utf-8")
+                end_prefix_bytes = end_prefix.encode("utf-8")
+                
+                # Strip start tag if fully present
+                if start_tag_bytes in self.byte_buffer:
+                    self.byte_buffer = self.byte_buffer.replace(start_tag_bytes, b"")
+                    emit_len = len(self.byte_buffer)
+                    
+                # Strip end tag if fully present (up to newline/return)
+                if end_prefix_bytes in self.byte_buffer:
+                    idx = self.byte_buffer.find(end_prefix_bytes)
+                    if idx != -1:
+                        # Find end of the line containing the end tag
+                        end_idx = self.byte_buffer.find(b"\n", idx)
+                        if end_idx == -1:
+                            end_idx = self.byte_buffer.find(b"\r", idx)
+                        if end_idx != -1:
+                            self.byte_buffer = self.byte_buffer[:idx] + self.byte_buffer[end_idx + 1:]
+                            emit_len = len(self.byte_buffer)
+                        else:
+                            # Hold back from idx onwards since the rest of the end tag is still arriving
+                            emit_len = min(emit_len, idx)
+                            
+                # Check for partial prefix matches at the very end of byte_buffer
+                # (to prevent split-tag transmission)
+                max_prefix_len = max(len(start_tag_bytes), len(end_prefix_bytes))
+                hold_back = 0
+                for i in range(min(emit_len, max_prefix_len - 1), 0, -1):
+                    suffix = self.byte_buffer[emit_len - i : emit_len]
+                    if start_tag_bytes.startswith(suffix) or end_prefix_bytes.startswith(suffix):
+                        hold_back = i
+                        break
+                emit_len -= hold_back
 
-            end_prefix_bytes = end_prefix.encode("utf-8")
-            if end_prefix_bytes in stripped_data:
-                # The end tag is variable length (has exit code and path). We locate its start index.
-                idx = stripped_data.find(end_prefix_bytes)
-                if idx != -1:
-                    # Find end of the line containing the end tag
-                    end_idx = stripped_data.find(b"\n", idx)
-                    if end_idx == -1:
-                        end_idx = stripped_data.find(b"\r", idx)
-                    if end_idx == -1:
-                        end_idx = len(stripped_data)
-                    else:
-                        end_idx += 1  # include the newline character
-                    # Strip it
-                    stripped_data = stripped_data[:idx] + stripped_data[end_idx:]
+        emit_bytes = self.byte_buffer[:emit_len]
+        self.byte_buffer = self.byte_buffer[emit_len:]
 
-        return stripped_data, state_changed
+        return emit_bytes, state_changed

@@ -10,6 +10,7 @@ class TrustedDevices:
         self.state_dir = os.path.join(self.data_dir, "state")
         self.filepath = os.path.join(self.state_dir, "trusted_devices.json")
         self.devices = {}
+        self.last_saved_time = {}
         self.load()
 
     def load(self):
@@ -41,17 +42,25 @@ class TrustedDevices:
             "last_active_at": datetime.utcnow().isoformat() + "Z"
         }
         self.save()
+        import time
+        self.last_saved_time[device_id] = time.time()
         logger.info(f"Device {device_id} ({device_name}) is now trusted.")
 
     def update_active(self, device_id: str):
         if device_id in self.devices:
             self.devices[device_id]["last_active_at"] = datetime.utcnow().isoformat() + "Z"
-            # We don't save on every request to avoid disk wear, but can save occasionally. For now, save.
-            self.save()
+            # We don't save on every request to avoid disk wear. Save at most once every 60 seconds.
+            import time
+            now = time.time()
+            last_saved = self.last_saved_time.get(device_id, 0.0)
+            if now - last_saved > 60.0:
+                self.save()
+                self.last_saved_time[device_id] = now
 
     def revoke_device(self, device_id: str):
         if device_id in self.devices:
             del self.devices[device_id]
+            self.last_saved_time.pop(device_id, None)
             self.save()
             logger.info(f"Device {device_id} revoked.")
 

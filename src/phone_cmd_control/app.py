@@ -103,6 +103,14 @@ async def on_cleanup(app: web.Application):
         
     # Shut down terminal sessions and recycle process tree
     session_manager_instance.shutdown()
+    
+    # Save any final device activity updates to disk
+    try:
+        from phone_cmd_control.auth.trusted_devices import trusted_devices_store
+        trusted_devices_store.save()
+    except Exception as e:
+        logger.error(f"Failed to save trusted devices on cleanup: {e}")
+        
     log_audit("agent_shutdown", success=True)
 
 def create_app() -> web.Application:
