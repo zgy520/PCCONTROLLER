@@ -1,5 +1,7 @@
 .env/
 *.md
+!README.md
+!AGENTS.md
 config.yaml
 *.toml
 __pycache__/
